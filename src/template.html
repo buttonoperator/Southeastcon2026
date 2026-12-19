@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot Wiring Runner</title>
+<meta name="claude:search" content="Interactive wiring guide for the SoutheastCon 2027 robot. Steps through power, Teensy, encoders, motor drivers, servos, Pi and sensors, lights the pins for each step, traces nets, lists wire lengths and saves progress. A build runner.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one bring-up step on screen at a time. Progress pinned at top, step rail at left,
+   diagrams sized to fit their pane, reference drawers below. Same family as the darts scorer, HOP 2 and HOP 3 runners. */
+:root{
+  --bg:#f3f1ec; --surface:#fffefb; --fg:#1a1d21; --muted:#5d636c; --line:#d4d0c6;
+  --accent:#1f5f8b; --accent-soft:#e1ecf4; --done:#22804b; --done-soft:#e2f2e8; --sel:#c2410c;
+  --warn:#b3261e; --warn-soft:#fbe9e7;
+  --ic:#262a30; --ic-fg:#ecebe6; --ic-dim:#a9aeb6;
+  /* net classes */
+  --n-bat:#b3261e; --n-p5:#a84c00; --n-srv:#0f7378; --n-p3:#7b2fa3; --n-gnd:#454c57; --n-mot:#8a3b12; --n-drv:#7a5c00; --n-enc:#1a7a34; --n-sig:#b0145f; --n-i2c:#1d4ed8; --n-dat:#40566b; --n-rsv:#7b818a;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#14161a; --surface:#1c1f24; --fg:#ecebe6; --muted:#a3a9b2; --line:#353a42;
+  --accent:#78bbe6; --accent-soft:#1a2b36; --done:#58c684; --done-soft:#16291e; --sel:#f59e55;
+  --warn:#f08a80; --warn-soft:#33191a;
+  --ic:#0c0e11; --ic-fg:#e4e2dc; --ic-dim:#8b919a;
+  --n-bat:#ff8a80; --n-p5:#ffb067; --n-srv:#58cfd4; --n-p3:#cfa0f0; --n-gnd:#b3bac4; --n-mot:#e8a077; --n-drv:#e3c04b; --n-enc:#7fd88f; --n-sig:#ff8fc2; --n-i2c:#8ab4ff; --n-dat:#a9c0d6; --n-rsv:#8b919a;
+  color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --bg:#14161a; --surface:#1c1f24; --fg:#ecebe6; --muted:#a3a9b2; --line:#353a42;
+  --accent:#78bbe6; --accent-soft:#1a2b36; --done:#58c684; --done-soft:#16291e; --sel:#f59e55;
+  --warn:#f08a80; --warn-soft:#33191a;
+  --ic:#0c0e11; --ic-fg:#e4e2dc; --ic-dim:#8b919a;
+  --n-bat:#ff8a80; --n-p5:#ffb067; --n-srv:#58cfd4; --n-p3:#cfa0f0; --n-gnd:#b3bac4; --n-mot:#e8a077; --n-drv:#e3c04b; --n-enc:#7fd88f; --n-sig:#ff8fc2; --n-i2c:#8ab4ff; --n-dat:#a9c0d6; --n-rsv:#8b919a;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.5;margin:0}
+.wrap{max-width:820px;margin:0 auto;padding:0 16px 80px}
+
+/* masthead */
+.mast{padding-block:26px 18px;border-bottom:1px solid var(--line);max-width:1000px}
+.eyebrow{font:600 11px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--accent)}
+.mast h1{margin:9px 0 0;font-size:31px;line-height:1.12;letter-spacing:-.022em;font-weight:700;text-wrap:balance}
+.mast h1 .sub{display:block;font-size:17px;font-weight:500;color:var(--muted);letter-spacing:-.01em;margin-top:5px}
+.lede{margin:13px 0 0;font-size:15px;max-width:66ch}
+.lede + .lede{margin-top:8px;color:var(--muted)}
+.specs{display:flex;gap:6px;flex-wrap:wrap;margin-top:15px}
+.specs span{font:600 11px var(--mono);border:1px solid var(--line);border-radius:999px;
+  padding:4px 10px;color:var(--muted);background:var(--surface);letter-spacing:.03em}
+
+/* progress header */
+.top{position:sticky;top:0;z-index:9;background:var(--bg);padding-block:13px 11px;
+  display:flex;flex-direction:column;gap:9px;border-bottom:1px solid var(--line)}
+.topline{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.count{font:600 12.5px var(--mono);letter-spacing:.04em}
+.phase{font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.pct{margin-left:auto;font:500 11.5px var(--mono);color:var(--muted)}
+.track{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.fill{height:100%;background:var(--done);width:0;border-radius:3px}
+
+/* shell */
+.shell{display:flex;flex-direction:column;gap:24px;margin-top:22px}
+.rail,.main{display:flex;flex-direction:column;gap:13px;min-width:0}
+.main{gap:22px}
+@media (min-width:1180px){
+  .wrap{max-width:1600px}
+  .shell{display:grid;grid-template-columns:276px minmax(0,1fr);align-items:start;gap:28px}
+  .rail{position:sticky;top:74px;max-height:calc(100vh - 92px);overflow:auto;padding-right:4px}
+  .ref,footer{max-width:1100px}
+}
+.railnow{display:flex;flex-direction:column;gap:3px;padding:11px 13px;border-radius:10px;
+  background:var(--accent-soft);border:1px solid var(--line)}
+.railnow .rn{font:600 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+.railnow b{font-size:15px;line-height:1.25}
+.railnow .rw{font:500 11.5px var(--mono);color:var(--muted)}
+.maph{font:600 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+#groups{display:flex;flex-direction:column;gap:11px}
+.grp{display:flex;flex-direction:column;gap:5px}
+.grpn{font:500 11.5px var(--mono);color:var(--muted);letter-spacing:.04em;display:flex;gap:6px;align-items:baseline}
+.grpn.cur{color:var(--accent);font-weight:600}
+.grpn small{margin-left:auto;font-size:10.5px}
+.pills{display:flex;flex-wrap:wrap;gap:5px}
+
+button{font-family:var(--sans);cursor:pointer;border-radius:9px;border:1px solid var(--line);
+  background:var(--surface);color:var(--fg);font-size:15px;padding:11px 16px;font-weight:500}
+button:focus-visible,input:focus-visible,summary:focus-visible,[tabindex]:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+.pill{width:32px;height:32px;padding:0;border-radius:8px;font:500 12px var(--mono);
+  display:grid;place-items:center;color:var(--muted)}
+.pill[data-s="done"]{background:var(--done);border-color:var(--done);color:var(--bg)}
+.pill[data-s="now"]{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);font-weight:600}
+.pill[data-s="donenow"]{background:var(--done);border-color:var(--accent);color:var(--bg);box-shadow:0 0 0 2px var(--accent)}
+.acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);
+  border-radius:11px;padding:11px;background:var(--surface)}
+button.go{background:var(--accent);border-color:var(--accent);color:var(--bg);flex:1 1 100%;font-weight:600}
+button.go.redo{background:var(--surface);color:var(--fg);border-color:var(--line)}
+#back{flex:1 1 auto}
+.undo{background:none;border:none;color:var(--muted);font:500 12px var(--mono);
+  text-decoration:underline;padding:4px 2px}
+.keys{flex:1 1 100%;font:500 10.5px var(--mono);color:var(--muted);margin:2px 0 0;line-height:1.8}
+kbd{font-family:var(--mono);border:1px solid var(--line);border-radius:4px;padding:1px 5px;
+  background:var(--bg);font-size:10.5px}
+
+/* rail check widget */
+.inputs{display:flex;flex-direction:column;gap:9px;border:1px solid var(--line);
+  border-radius:11px;padding:12px;background:var(--surface)}
+.inhd{font:600 10.5px var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--muted)}
+.mrow{display:grid;grid-template-columns:64px 78px 1fr;align-items:center;gap:8px;font:600 12px var(--mono)}
+.mrow input{width:100%;padding:5px 6px;font:600 13px var(--mono);text-align:right;
+  background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px}
+.mrow output{font:600 11px var(--mono);border-radius:5px;padding:3px 7px;justify-self:start;
+  border:1px solid var(--line);color:var(--muted)}
+.mrow output.ok{background:var(--done-soft);border-color:var(--done);color:var(--done)}
+.mrow output.bad{background:var(--warn-soft);border-color:var(--warn);color:var(--warn)}
+.lnote{font:400 11px var(--mono);line-height:1.5;color:var(--muted);margin:0}
+
+/* step card */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;
+  padding:24px 22px;display:flex;flex-direction:column;gap:16px}
+.cardhd{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.where{font:500 12.5px var(--mono);color:var(--accent);background:var(--accent-soft);padding:5px 10px;border-radius:6px}
+.stat{font:600 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;padding:5px 9px;border-radius:6px;
+  border:1px solid var(--line);color:var(--muted)}
+.stat.ok{border-color:var(--done);color:var(--done);background:var(--done-soft)}
+.stat.def{border-style:dashed}
+.card h2{font-size:clamp(22px,4vw,30px);line-height:1.15;margin:0;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+.card p{margin:0;font-size:16px;max-width:66ch}
+.goal{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 8px 8px 0;
+  padding:10px 13px;display:flex;flex-direction:column;gap:4px;max-width:74ch}
+.goal b{font:600 10.5px var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--accent)}
+.goal span{font-size:14px;line-height:1.55}
+.wires{width:100%;max-width:820px;border-collapse:collapse;font:400 14px var(--mono);font-variant-numeric:tabular-nums}
+.wires td{padding:7px 6px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.wires tr:last-child td{border-bottom:0}
+.wires td.a{width:46%}
+.wires td.arr{width:30px;color:var(--muted);text-align:center}
+.wires td.n{width:28px;color:var(--muted);text-align:right;font-size:12px}
+.flag{display:flex;gap:11px;align-items:flex-start;background:var(--bg);border-radius:8px;padding:11px 13px;
+  font-size:14.5px;border:1px solid var(--line);max-width:82ch}
+.flag b{font:600 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);
+  flex:none;padding-top:3px;min-width:46px}
+.flag.watch{border-color:var(--warn);background:var(--warn-soft)}
+.flag.watch b{color:var(--warn)}
+
+.code{display:flex;flex-direction:column;gap:9px;min-width:0}
+.codehd{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.codehd b{font:600 10.5px var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--muted);margin-right:6px}
+.codehd button{font:600 12px var(--mono);padding:6px 10px;border-radius:7px;color:var(--muted)}
+.codehd button[aria-pressed="true"]{background:var(--fg);border-color:var(--fg);color:var(--bg)}
+.codehd .cp{margin-left:auto;color:var(--accent);border-color:var(--accent)}
+.card p.cnote{font:400 12px var(--mono);color:var(--muted);margin:0;max-width:none}
+.card p.pkn{font:400 11.5px var(--mono);max-width:none}
+pre.src{margin:0;background:var(--ic);color:var(--ic-fg);border:1px solid var(--line);border-radius:9px;
+  padding:14px 16px;overflow:auto;max-height:440px;font:400 13px/1.55 var(--mono);tab-size:4;white-space:pre}
+.fw details{background:var(--bg)}
+.fw summary{font:600 13px var(--mono);padding:10px 14px}
+.fw .fwb{padding:0 12px 12px;display:flex;flex-direction:column;gap:8px}
+.fw .fwb button{align-self:flex-start;font:600 12px var(--mono);padding:6px 10px;border-radius:7px;color:var(--accent);border-color:var(--accent)}
+.fwl{display:flex;flex-direction:column;gap:6px}
+
+/* diagram area */
+.dia{display:flex;flex-direction:column;gap:11px;min-width:0;border-top:1px solid var(--line);padding-top:16px}
+.tabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.tabs button{font:600 12.5px var(--mono);padding:7px 12px;border-radius:7px;color:var(--muted)}
+.tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.tabs label{font:500 12px var(--mono);color:var(--muted);display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:6px}
+.zoom{margin-left:auto;display:flex;align-items:center;gap:3px}
+.zoom button{padding:5px 0;width:30px;font:600 14px var(--mono);line-height:1;border-radius:6px;color:var(--fg)}
+.zoom button.wide{width:auto;padding:6px 9px;font-size:11px}
+.zlab{font:600 11.5px var(--mono);color:var(--muted);min-width:46px;text-align:center}
+.legend{display:flex;gap:6px 14px;flex-wrap:wrap;font:500 11.5px var(--mono);color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:14px;height:4px;border-radius:2px;display:block;background:currentColor}
+.legend i.sq{width:12px;height:12px;border-radius:3px}
+.trace{display:flex;align-items:center;gap:9px;flex-wrap:wrap;font:500 12px var(--mono);color:var(--muted);min-height:26px}
+.trace b{color:var(--sel);font-size:13px}
+.trace .pins{color:var(--fg)}
+.trace button{font:600 11px var(--mono);padding:3px 9px;border-radius:5px;color:var(--muted)}
+
+/* package cards: each part is its own drawing, so every label stays readable at any width */
+.pkgs{--pw:420px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--pw)),1fr));gap:12px;align-items:start}
+.pk{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px 10px 8px;
+  display:flex;flex-direction:column;gap:6px;min-width:0;max-width:calc(var(--pw) * 1.5)}
+.pk.act{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.pkh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.pkh b{font:600 14px var(--mono);letter-spacing:.02em}
+.pkh span{font:500 12px var(--mono);color:var(--muted)}
+.pkn{font:400 11.5px var(--mono);color:var(--muted);margin:0;line-height:1.45}
+.pk svg{display:block;width:100%;height:auto}
+.pk .body{fill:var(--ic);stroke:var(--line);stroke-width:1}
+.pk .usb{fill:var(--ic-dim)}
+.pk .blab{font:600 10px var(--mono);fill:var(--ic-dim);text-anchor:middle;letter-spacing:.1em}
+.pk .pad{fill:var(--surface);stroke:var(--muted);stroke-width:1}
+.pk .ptx{font:600 11.5px var(--mono);fill:var(--fg);text-anchor:middle}
+.pk .nm{font:500 10.5px var(--mono);fill:var(--ic-dim)}
+.pk .nme{text-anchor:end}
+.pk .net{font:600 13px var(--mono);fill:var(--muted)}
+.pk .nte{text-anchor:end}
+.pk .ntm{text-anchor:middle;font-size:11px}
+.pk .note{font:400 10.5px var(--mono);fill:var(--muted);text-anchor:end}
+.pk .c-bat .net{fill:var(--n-bat)} .pk .c-bat .bar{stroke:var(--n-bat)}
+.pk .c-p5 .net{fill:var(--n-p5)} .pk .c-p5 .bar{stroke:var(--n-p5)}
+.pk .c-srv .net{fill:var(--n-srv)} .pk .c-srv .bar{stroke:var(--n-srv)}
+.pk .c-p3 .net{fill:var(--n-p3)} .pk .c-p3 .bar{stroke:var(--n-p3)}
+.pk .c-gnd .net{fill:var(--n-gnd)} .pk .c-gnd .bar{stroke:var(--n-gnd)}
+.pk .c-mot .net{fill:var(--n-mot)} .pk .c-mot .bar{stroke:var(--n-mot)}
+.pk .c-drv .net{fill:var(--n-drv)} .pk .c-drv .bar{stroke:var(--n-drv)}
+.pk .c-enc .net{fill:var(--n-enc)} .pk .c-enc .bar{stroke:var(--n-enc)}
+.pk .c-sig .net{fill:var(--n-sig)} .pk .c-sig .bar{stroke:var(--n-sig)}
+.pk .c-i2c .net{fill:var(--n-i2c)} .pk .c-i2c .bar{stroke:var(--n-i2c)}
+.pk .c-dat .net{fill:var(--n-dat)} .pk .c-dat .bar{stroke:var(--n-dat)}
+.pk .c-rsv .net{fill:var(--n-rsv)} .pk .c-rsv .bar{stroke:var(--n-rsv)}
+.pk .c-nc .net{fill:var(--n-rsv);font-weight:400}
+.pk .bar{stroke-width:3;stroke-linecap:round}
+.pk .c-rsv .bar{stroke-dasharray:2 4}
+.pk .c-nc .bar{stroke:none}
+.pk .pin[data-net]{cursor:pointer}
+.pk .pin[data-net]:hover .pad{stroke:var(--sel);stroke-width:2}
+.pk .pin.wired .pad{fill:var(--done);stroke:var(--done)}
+.pk .pin.wired .ptx{fill:var(--bg)}
+.pk .pin.now .pad{fill:var(--accent);stroke:var(--accent)}
+.pk .pin.now .ptx{fill:var(--bg)}
+.pk .pin.now .hl{opacity:.16}
+.pk .hl{fill:var(--accent);opacity:0}
+.pk .pin.sel .pad{stroke:var(--sel);stroke-width:3}
+.pkgs.tracing .pin:not(.sel){opacity:.3}
+.pkgs.step .pin:not(.now):not(.wired):not(.sel){opacity:.62}
+.pkgs.tracing.step .pin:not(.sel){opacity:.3}
+
+/* system diagram */
+.frame{border:1px solid var(--line);border-radius:10px;background:var(--bg);overflow:auto;padding:10px}
+.frame svg{display:block;height:auto;max-width:none}
+#sys .blk{fill:var(--surface);stroke:var(--fg);stroke-width:1.5}
+#sys .blk.dash{stroke-dasharray:6 5;stroke:var(--muted)}
+#sys .mcu{fill:var(--ic);stroke:var(--fg);stroke-width:1.5}
+#sys .bt{font:600 15px var(--sans);fill:var(--fg)}
+#sys .bs{font:500 11.5px var(--mono);fill:var(--muted)}
+#sys .mt{font:700 17px var(--sans);fill:var(--ic-fg);text-anchor:middle}
+#sys .ms{font:500 11.5px var(--mono);fill:var(--ic-dim);text-anchor:middle}
+#sys .port{font:600 11.5px var(--mono);fill:var(--ic-fg)}
+#sys .pe{text-anchor:end}
+#sys .edge{fill:none;stroke-width:2.6;stroke-linecap:round}
+#sys .edge.dash{stroke-dasharray:6 6}
+#sys .el{font:600 12.5px var(--mono);text-anchor:middle}
+#sys .el2{font:500 11.5px var(--mono);text-anchor:middle;fill:var(--muted)}
+#sys .chip rect{stroke-width:1.2;fill:var(--surface)}
+#sys .chip text{font:700 10.5px var(--mono);text-anchor:middle}
+#sys .k-bat{stroke:var(--n-bat)} #sys .t-bat{fill:var(--n-bat)}
+#sys .k-p5{stroke:var(--n-p5)} #sys .t-p5{fill:var(--n-p5)}
+#sys .k-srv{stroke:var(--n-srv)} #sys .t-srv{fill:var(--n-srv)}
+#sys .k-p3{stroke:var(--n-p3)} #sys .t-p3{fill:var(--n-p3)}
+#sys .k-gnd{stroke:var(--n-gnd)} #sys .t-gnd{fill:var(--n-gnd)}
+#sys .k-mot{stroke:var(--n-mot)} #sys .t-mot{fill:var(--n-mot)}
+#sys .k-drv{stroke:var(--n-drv)} #sys .t-drv{fill:var(--n-drv)}
+#sys .k-enc{stroke:var(--n-enc)} #sys .t-enc{fill:var(--n-enc)}
+#sys .k-sig{stroke:var(--n-sig)} #sys .t-sig{fill:var(--n-sig)}
+#sys .k-i2c{stroke:var(--n-i2c)} #sys .t-i2c{fill:var(--n-i2c)}
+#sys .k-dat{stroke:var(--n-dat)} #sys .t-dat{fill:var(--n-dat)}
+#sys .k-rsv{stroke:var(--n-rsv)} #sys .t-rsv{fill:var(--n-rsv)}
+#sys.step .sg:not(.on){opacity:.5}
+#sys .sg.on .blk{stroke:var(--accent);stroke-width:3}
+#sys .sg.ok .blk{fill:var(--done-soft)}
+@media (prefers-reduced-motion:no-preference){
+  .fill{transition:width .25s ease}
+  button{transition:background .15s,border-color .15s}
+  .pin,#sys .sg{transition:opacity .18s ease}
+}
+
+/* reference drawers */
+.ref{margin-top:34px;display:flex;flex-direction:column;gap:8px}
+details{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;font-size:15.5px;list-style:none;display:flex;align-items:center;gap:10px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"+";font-family:var(--mono);color:var(--accent);font-size:15px;width:12px}
+details[open] summary::before{content:"\2212"}
+.body2{padding:0 16px 18px;display:flex;flex-direction:column;gap:14px}
+.body2 p{font-size:14.5px;margin:0;max-width:70ch}
+h3{font:600 12.5px var(--mono);margin:0;letter-spacing:.05em}
+.tbl{overflow-x:auto}
+table.t{border-collapse:collapse;width:100%;font-size:13.5px;font-variant-numeric:tabular-nums}
+.t th,.t td{text-align:left;padding:6px 12px 6px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.t th{font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.t td.m{font-family:var(--mono);white-space:nowrap}
+.t td.ok{color:var(--done);font-family:var(--mono);font-weight:600}
+.t td.dim{color:var(--muted);font-family:var(--mono)}
+.why{border-left:3px solid var(--accent);padding:2px 0 2px 13px;display:flex;flex-direction:column;gap:7px}
+.why.warnb{border-left-color:var(--warn)}
+.why h4{margin:0;font:600 13.5px var(--mono);letter-spacing:.03em}
+.eq{font:400 14px var(--mono);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 13px;overflow-x:auto}
+footer{margin-top:30px;color:var(--muted);font:400 12px var(--mono);border-top:1px solid var(--line);
+  padding-top:14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center}
+footer button{font:500 12px var(--mono);padding:6px 11px}
+/* wire runs in a step */
+.runs{max-width:980px}.runs td{font-family:var(--mono);font-size:13.5px}.runs td.id{font-weight:600;color:var(--accent)}
+.t td.r{white-space:nowrap}.t td.wrapc{white-space:normal;min-width:130px}
+.mrow{grid-template-columns:72px 70px 1fr}
+@media (max-width:620px){
+  .runs thead{display:none}.runs,.runs tbody{display:block}
+  .runs tr{display:grid;grid-template-columns:44px 1fr 1fr 1fr;border-bottom:1px solid var(--line);padding:7px 0}
+  .runs td{border:0;padding:2px 8px 2px 0}.runs td.id{grid-row:1/4}
+  .runs td.fr,.runs td.to{grid-column:2/5}.runs td.awg::after{content:" AWG"}.runs td.to::before{content:"\2192\a0";color:var(--muted)}
+  .card{padding:18px 14px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="mast">
+  <div class="eyebrow">SoutheastCon 2027 &middot; Wiring Rev C &middot; CAD Rev F</div>
+  <h1>Robot Wiring Runner
+    <span class="sub">Teensy 4.1, Raspberry Pi 4, four gearmotors, three servos, LIDAR</span></h1>
+  <p class="lede">This page is the wiring sequence for the stock car robot. It adds one subsystem at a time, lights the
+  exact pins for the step, and lists each wire with its gauge, color and cut length. Each stage ends in a
+  measured check before the next one is connected.</p>
+  <p class="lede">Design from datasheets. Nothing has been built or tested yet. Cut lengths are CAD estimates with
+  slack, so check each run with string before cutting.</p>
+  <div class="specs">
+    <span>3S LiPo, 30 A breaker</span><span>3.3 V logic</span><span>__NSTAGES__ stages</span>
+    <span>__NSTEPS__ steps</span><span>__NWIRES__ wire runs</span><span>test sketches included</span>
+  </div>
+</header>
+
+<div class="top">
+  <div class="topline">
+    <span class="count" id="count"></span>
+    <span class="phase" id="phase"></span>
+    <span class="pct" id="pct">0% done</span>
+  </div>
+  <div class="track"><div class="fill" id="fill"></div></div>
+</div>
+
+<div class="shell">
+
+<aside class="rail">
+  <div class="railnow">
+    <span class="rn" id="rcount"></span>
+    <b id="rtitle"></b>
+    <span class="rw" id="rwhere"></span>
+  </div>
+  <div class="maph">All steps. Select any to jump.</div>
+  <div id="groups"></div>
+
+  <div class="acts">
+    <button class="go" id="go" type="button">Done &rarr;</button>
+    <button id="back" type="button">&larr; Back</button>
+    <button class="undo" id="undo" type="button" hidden>unmark this step</button>
+    <p class="keys"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> step &middot; <kbd>+</kbd> <kbd>&minus;</kbd> zoom
+    &middot; <kbd>0</kbd> reset zoom &middot; <kbd>Esc</kbd> clear trace</p>
+  </div>
+
+  <div class="inputs">
+    <div class="inhd">Rail check</div>
+    <div class="mrow"><label for="mb">Battery</label>
+      <input id="mb" type="number" inputmode="decimal" step="0.01" min="0" max="30" placeholder="V">
+      <output id="ob" for="mb">no reading</output></div>
+    <div class="mrow"><label for="m5">+5 V</label>
+      <input id="m5" type="number" inputmode="decimal" step="0.01" min="0" max="30" placeholder="V">
+      <output id="o5" for="m5">no reading</output></div>
+    <div class="mrow"><label for="ms">+5 V SRV</label>
+      <input id="ms" type="number" inputmode="decimal" step="0.01" min="0" max="30" placeholder="V">
+      <output id="os" for="ms">no reading</output></div>
+    <div class="mrow"><label for="m3">+3.3 V</label>
+      <input id="m3" type="number" inputmode="decimal" step="0.01" min="0" max="30" placeholder="V">
+      <output id="o3" for="m3">no reading</output></div>
+    <p class="lnote">Enter multimeter readings. Limits: battery 10.5 to 12.65 V, 5 V rails 4.9 to 5.2 V,
+    3.3 V rail 3.14 to 3.47 V. Stored in this browser only.</p>
+  </div>
+</aside>
+
+<main class="main">
+<div class="card">
+  <div class="cardhd">
+    <span class="where" id="where"></span>
+    <span class="stat" id="stat" hidden></span>
+  </div>
+  <h2 id="title"></h2>
+  <p id="detail"></p>
+  <div class="goal" id="goal" hidden><b>Why this step</b><span id="goalt"></span></div>
+  <div class="tbl" id="runs" hidden><table class="t runs">
+    <thead><tr><th>Wire</th><th>From</th><th>To</th><th>Cut</th><th>AWG</th><th>Color</th></tr></thead>
+    <tbody id="rbody"></tbody></table></div>
+  <table class="wires" id="wires" hidden><tbody id="wbody"></tbody></table>
+  <div class="flag" id="flag" hidden><b id="flagk"></b><span id="flagt"></span></div>
+
+  <div class="dia">
+    <div class="tabs">
+      <button type="button" id="tpin" aria-pressed="true">Pin map</button>
+      <button type="button" id="tsys" aria-pressed="false">System diagram</button>
+      <label for="ball"><input type="checkbox" id="ball"> show every part</label>
+      <span class="zoom">
+        <button type="button" id="zout" aria-label="Zoom out">&minus;</button>
+        <span class="zlab" id="zlab">100%</span>
+        <button type="button" id="zin" aria-label="Zoom in">+</button>
+        <button type="button" id="zfit" class="wide" aria-label="Reset zoom">reset</button>
+      </span>
+    </div>
+    <div class="legend" id="legend"></div>
+    <div id="ppin">
+      <div class="trace" id="trace"></div>
+      <div class="pkgs step" id="pkgs"></div>
+    </div>
+    <div id="psys" hidden>
+      <div class="frame" tabindex="0" aria-label="System diagram, scrollable">
+        <svg id="sys" class="step" viewBox="0 0 1250 730" xmlns="http://www.w3.org/2000/svg" role="img"
+             aria-label="System diagram: battery and breaker feed the regulators and motor drivers; the Pi powers the Teensy over USB; the Teensy controls the drivers and servos and reads the encoders and sensors"></svg>
+      </div>
+    </div>
+  </div>
+
+  <div class="code" id="code" hidden>
+    <div class="codehd"><b>Test sketch</b><span id="ctabs" class="codehd"></span>
+      <button type="button" class="cp" id="ccopy">Copy file</button></div>
+    <p class="cnote" id="cnote"></p>
+    <pre class="src" id="cpre" tabindex="0" aria-label="Source code for this step"></pre>
+  </div>
+</div>
+</main>
+</div>
+
+<div class="ref">
+  <details>
+    <summary>Wire list, all __NWIRES__ runs</summary>
+    <div class="body2">
+      <p>A run turns to done when its step is marked done. Servo lengths are the full route, so subtract the
+      servo's own lead.</p>
+      <div class="tbl"><table class="t">
+        <thead><tr><th>Wire</th><th>From</th><th>To</th><th>Cut</th><th>AWG</th><th>Color</th><th>End at from</th><th>End at to</th><th>Status</th></tr></thead>
+        <tbody id="wtab"></tbody>
+      </table></div>
+      <div class="tbl"><table class="t">
+        <thead><tr><th>Gauge</th><th>Total</th><th>With 20 % spare</th></tr></thead>
+        <tbody id="gtab"></tbody>
+      </table></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>Teensy pin assignments</summary>
+    <div class="body2">
+      <p>A pin turns to verified when its check step is marked done. ROS wheel order is front right, front left,
+      rear right, rear left: M3, M1, M4, M2.</p>
+      <div class="tbl"><table class="t">
+        <thead><tr><th>Pin</th><th>Function</th><th>Mode</th><th>Status</th></tr></thead>
+        <tbody id="ptab"></tbody>
+      </table></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>Test sketches</summary>
+    <div class="body2 fw">
+      <p>Arduino sketches for Teensyduino. Each needs pins.h in the same folder. They pass a syntax check on a
+      host compiler against stub headers. They have not been built with Teensyduino or run on hardware.</p>
+      <div class="fwl" id="fwl"></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>Design traps in this build</summary>
+    <div class="body2">
+      <div class="why warnb"><h4>Two 5 V rails</h4><p>+5 V feeds the Pi and encoders. +5 V SRV feeds only the servos. They share ground and nothing else.</p></div>
+      <div class="why warnb"><h4>5 V encoders, 3.3 V Teensy</h4><p>No encoder signal goes directly to the Teensy. All eight pass through U3.</p></div>
+      <div class="why warnb"><h4>The breaker does not protect a stalled motor</h4><p>Four stalled motors draw 4 &times; 7 A = 28 A, below the 30 A rating. Firmware must cut PWM when a driven wheel gives no counts.</p></div>
+      <div class="why warnb"><h4>Teensy VIN stays open</h4><p>USB already feeds the Teensy's 5 V. A second supply on VIN would back-feed the Pi or the laptop.</p></div>
+      <div class="why"><h4>Shared encoder inputs</h4><p>In the QuadEncoder library, pins 0, 5 and 37 share an input, and so do pins 1 and 36. Pins 36 and 37 are used only for PWM here, so the encoders on 0 and 1 are not affected.</p></div>
+      <div class="why"><h4>Tripping CB1 cuts the Pi</h4><p>A hard cut can corrupt the microSD card. Shut down in software for routine power-off.</p></div>
+    </div>
+  </details>
+
+  <details>
+    <summary>If something is wrong</summary>
+    <div class="body2">
+      <h3>F1 blows when CB1 closes</h3>
+      <p>Check VIN and GND polarity at PS1 and PS2, then look for a short on either output.</p>
+      <h3>The Pi reboots when a servo moves</h3>
+      <p>The servo + rail is joined to the 5 V bus, or a servo is plugged into the wrong rail. Measure open between the two with the battery unplugged.</p>
+      <h3>A motor runs but its count stays at zero</h3>
+      <p>Check blue at 5 V and green at GND on that motor, then the U3 input and output for that channel.</p>
+      <h3>Counts go up in both directions</h3>
+      <p>One of the two channels is open. Probe yellow and white while turning the wheel.</p>
+      <h3>All encoder counts stay at zero</h3>
+      <p>U3 pin 19 must be at GND, and pins 1 and 20 at 3.3 V.</p>
+      <h3>The wrong wheel turns</h3>
+      <p>The 5-way plug is reversed, or the channel 1 and channel 2 outputs are swapped. Header pin 1 is GND.</p>
+      <h3>The I2C scan finds nothing</h3>
+      <p>Check SDA and SCL are not swapped. Bus 0 is SDA 18, SCL 19. Bus 1 is SDA 17, SCL 16.</p>
+    </div>
+  </details>
+
+  <details>
+    <summary>Open items</summary>
+    <div class="body2">
+      <div class="tbl"><table class="t">
+        <thead><tr><th>Item</th><th>Detail</th></tr></thead>
+        <tbody>
+          <tr><td>Not on the BOM</td><td>PS2, U3, F1 with its holder.</td></tr>
+          <tr><td>Listed, not ordered</td><td>PS1. The start button, ToF sensors and IMU can wait.</td></tr>
+          <tr><td>PS2 model</td><td>5 V, 5 A, input 9 to 13 V, within 52 x 26 x 16 mm.</td></tr>
+          <tr><td>Breaker model</td><td>Needs a manual trip, a manual reset and a DC rating.</td></tr>
+          <tr><td>Lever connectors</td><td>Need a 30 A rating at WL1 and WL2. WL2 needs two connectors and a link.</td></tr>
+          <tr><td>Encoder wire colors</td><td>Confirm on the motors.</td></tr>
+          <tr><td>Servo stall currents</td><td>Estimates: 2.5 A for the MG996R, 0.7 A for each SG90.</td></tr>
+          <tr><td>Counts per turn</td><td>700 is the DFRobot figure. Measure it in the encoder stage.</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+  </details>
+</div>
+
+<footer>
+  <span id="saved">Progress saves in this browser.</span>
+  <button id="reset" type="button">Start over</button>
+</footer>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ data */
+/* Wire runs, from src/wires.json: [id, from, to, cut length mm, AWG, colors, conductors, end at from, end at to] */
+var WIRES = /*__WIRES__*/[];
+
+/* Steps. g stage, t title, w summary line, d detail, y why, N notes as [from, to], R wire IDs,
+   P pins to light, fk/f check or warning (fw = warning style), c sketches, df = can wait */
+var STEPS = [
+ {g:"Prep", id:"inspect", t:"Inspect the parts that decide the wiring", w:"Breaker, lever connectors, motor leads",
+  d:"Read the markings on the 30 A breaker, the lever connectors and the motor leads before cutting any wire. Write the breaker model in the project notes.",
+  y:"The breaker is the emergency stop. Rule R04 requires a clearly marked stop that halts all robot actions quickly, so it needs a button that trips it by hand.",
+  N:[["CB1 breaker","manual trip button, manual reset, DC rating of 12.6 V or more"],["WL1, WL2 lever connectors","30 A rating, accept 14 AWG"],["FIT0186 leads","red and black motor, blue and green supply, yellow and white signal"],["SV2 MG996R, SG90 plugs","brown GND, red +, orange signal"]],
+  P:["CB1.*"],
+  fk:"Watch", fw:1, f:"If the lever connectors are rated below 30 A, solder those joints. The encoder wire colors come from the 37GB-3530 motor drawing, not from the motor in hand."},
+ {g:"Prep", id:"perf", t:"Build the Teensy perfboard", w:"70 x 50 mm board, U3, R1 to R4",
+  d:"Fit female headers for the Teensy and a 20-pin socket for U3. Run three buses: 5 V, 3.3 V and GND. Solder R1 to R4, 10 kΩ, from each motor PWM line to the GND bus. Fit the three servo headers with their own + rail.",
+  y:"The four resistors hold the motor drivers off while the Teensy resets or has no program.",
+  N:[["R1, R2","Teensy 6 and 9 to GND"],["R3, R4","Teensy 36 and 37 to GND"],["Servo header − rail","perfboard GND bus"],["Servo header + rail","not connected to the 5 V bus"]],
+  P:["A1.6","A1.9","A1.36","A1.37","A1.GNDa","RPD.*","BUS.GND"],
+  fk:"Check", f:"With the Teensy and U3 out of their sockets, each PWM line reads 10 kΩ to GND. The 5 V bus, 3.3 V bus, servo + rail and GND read open to each other."},
+
+ {g:"Power", id:"main", t:"Wire battery, breaker and main junctions", w:"3 runs, 14 AWG, battery unplugged",
+  d:"Wire the XT60 to the breaker and the two main junctions. Set the breaker to off. WL2 takes six wires, so build it from two 5-way connectors joined by a short 14 AWG link.",
+  y:"The wire from the battery to the breaker has no protection ahead of it. A short there is limited only by the battery, so it is the shortest run on the robot.",
+  R:["P1","P2","P3"], P:["BT1.*","CB1.*","WL1.P2","WL2.P3"],
+  fk:"Watch", fw:1, f:"Do not plug in the battery. The robot side takes the XT60 half that mates with the battery, normally the male half. Confirm which contact is + on the battery before soldering. Cover both ring lugs on the breaker."},
+ {g:"Power", id:"regin", t:"Wire the fuse and both regulators", w:"5 runs, battery unplugged",
+  d:"The 5 A fuse feeds PS1 and PS2. PS1 supplies the Pi and encoders. PS2 supplies only the servos. Leave both regulator outputs unconnected for now.",
+  y:"The 30 A breaker cannot protect the 18 AWG regulator branch. The fuse does. Worst-case input is about 4 A with a low battery.",
+  R:["P8","P9","P10","P11","P12"], P:["WL1.P8","F1.*","PS1.VIN","PS1.GND","PS2.VIN","PS2.GND","WL2.P11","WL2.P12"],
+  fk:"Check", f:"Meter on resistance: WL1 to WL2 is not a short. The reading may start low and climb while the regulator capacitors charge."},
+ {g:"Power", id:"reg", t:"Measure both regulators with no load", w:"Battery plugged in, meter on DC volts",
+  d:"Nothing is connected to WL1 except the fuse. Plug in the battery, close CB1, and measure PS1 VOUT and PS2 VOUT to WL2. If PS2 is adjustable, set it to 5.0 V now. Then trip CB1 by hand.",
+  P:["PS1.VOUT","PS2.VOUT","WL1.P2"],
+  fk:"Check", f:"Both outputs read 4.9 to 5.2 V. Enter them in the rail check panel. Both drop to 0 V when CB1 is tripped. Unplug the battery before every rewire from this step on."},
+ {g:"Power", id:"fivev", t:"Connect the two 5 V rails to the perfboard", w:"5 runs and C1",
+  d:"PS1 goes to WL3 and the perfboard 5 V bus. PS2 goes straight to the servo header. Fit C1, 470 µF, across the servo header + and −, with its stripe to −.",
+  y:"A stalled MG996R draws about 2.5 A. On the same rail as the Pi it could reset the Pi, so the rails share ground only.",
+  R:["P13","P16","P17","P18","P19"], P:["PS1.VOUT","PS2.VOUT","PS2.GND","WL3.P13","WL3.P16","WL2.P17","BUS.5V","BUS.GND","HDR.+","HDR.−","C1.*"],
+  fk:"Check", f:"Battery unplugged: 5 V bus to servo + reads open. Battery on: both read 4.9 to 5.2 V at the perfboard. Never join the two + rails."},
+
+ {g:"Teensy", id:"blink", t:"Run the Teensy alone from a laptop", w:"Laptop USB, robot battery unplugged",
+  d:"Seat the Teensy without U3. Connect a laptop to its USB port, upload the blink sketch, and measure the 3.3 V pin.",
+  y:"The Teensy is powered only through USB: from the laptop now, from the Pi later. Its VIN pin stays open.",
+  P:["A1.USB","A1.3V3a","A1.GNDa","BUS.3V3"], c:["blink.ino","pins.h"],
+  fk:"Check", f:"The LED blinks at 1 Hz and the 3.3 V bus reads 3.14 to 3.47 V. Enter it in the rail check panel."},
+ {g:"Teensy", id:"u3", t:"Seat the level shifter", w:"U3, 74LVC245, 4 connections",
+  d:"Unplug USB and seat U3 with its notch matching the socket. VCC and DIR go to 3.3 V. GND and OE go to GND. DIR high sends signals from the A side to the B side.",
+  y:"The encoders run on 5 V and the Teensy accepts 3.3 V at most. U3 runs from 3.3 V and tolerates 5 V on its inputs.",
+  N:[["U3 pin 20 VCC, pin 1 DIR","3.3 V bus"],["U3 pin 10 GND, pin 19 OE","GND bus"],["0.1 µF capacitor","U3 pin 20 to pin 10, at the chip"]],
+  P:["U3.1","U3.10","U3.19","U3.20","BUS.3V3","BUS.GND"],
+  fk:"Watch", fw:1, f:"The marking must read LVC245. An HC245 or HCT245 does not accept 5 V inputs when it runs from 3.3 V."},
+
+ {g:"Encoders", id:"encw", t:"Wire the four encoders to U3", w:"16 conductors, U3 outputs left open",
+  d:"Blue goes to the 5 V bus, green to GND, yellow to the channel A input and white to the channel B input. Leave all eight U3 output wires to the Teensy disconnected.",
+  R:["E1","E2","E3","E4"],
+  P:["M1.blue","M1.green","M1.yellow","M1.white","M2.blue","M2.green","M2.yellow","M2.white","M3.blue","M3.green","M3.yellow","M3.white","M4.blue","M4.green","M4.yellow","M4.white","U3.2","U3.3","U3.4","U3.5","U3.6","U3.7","U3.8","U3.9","BUS.5V","BUS.GND"],
+  fk:"Watch", fw:1, f:"Check each lead against the motor label first. Route encoder wires away from the motor leads."},
+ {g:"Encoders", id:"encv", t:"Measure the U3 outputs", w:"Battery on, Teensy on laptop USB",
+  d:"Power the Teensy from the laptop, then close CB1. Turn each wheel slowly by hand and measure each U3 output to GND.",
+  P:["U3.18","U3.17","U3.16","U3.15","U3.14","U3.13","U3.12","U3.11"],
+  fk:"Check", f:"Each output switches between about 0 V and about 3.3 V. None goes above 3.47 V. If one does, stop and recheck U3 pin 20."},
+ {g:"Encoders", id:"encc", t:"Connect the outputs and count", w:"8 short wires on the perfboard",
+  d:"Unplug the battery and USB, connect the eight U3 outputs to the Teensy, then power up and upload the encoder test. Turn each wheel 10 full turns.",
+  N:[["U3 pins 18, 17","Teensy 2, 3 (M1 A, B)"],["U3 pins 16, 15","Teensy 4, 33 (M2 A, B)"],["U3 pins 14, 13","Teensy 0, 1 (M3 A, B)"],["U3 pins 12, 11","Teensy 30, 31 (M4 A, B)"]],
+  P:["U3.18","U3.17","U3.16","U3.15","U3.14","U3.13","U3.12","U3.11","A1.0","A1.1","A1.2","A1.3","A1.4","A1.33","A1.30","A1.31"],
+  c:["encoder_test.ino","pins.h"],
+  fk:"Check", f:"About 7000 counts for 10 turns on every motor, with the sign reversing when the wheel reverses. Put the measured counts per turn in pins.h."},
+
+ {g:"Motor drivers", id:"drvp", t:"Power the two motor drivers", w:"4 runs, 14 AWG, motors not connected",
+  d:"Wire POWER + and POWER − on both MDD10A boards. Check polarity with the meter at the terminals before seating the last screw.",
+  R:["P4","P5","P6","P7"], P:["WL1.P4","WL1.P6","WL2.P5","WL2.P7","U1.P+","U1.P−","U2.P+","U2.P−"],
+  fk:"Watch", fw:1, f:"Treat the drivers as having no reverse-polarity protection. With CB1 closed, POWER + to POWER − reads battery voltage with the correct sign on both boards."},
+ {g:"Motor drivers", id:"drvc", t:"Connect the control cables", w:"2 five-way cables",
+  d:"The 5-pin header order is GND, PWM2, DIR2, PWM1, DIR1. Each cable ends in one 5-way plug at the driver.",
+  N:[["Teensy 6, 8","U1 PWM1, DIR1: M1 front left"],["Teensy 9, 10","U1 PWM2, DIR2: M2 rear left"],["Teensy 36, 35","U2 PWM1, DIR1: M3 front right"],["Teensy 37, 38","U2 PWM2, DIR2: M4 rear right"]],
+  R:["K1","K2"], P:["A1.6","A1.8","A1.9","A1.10","A1.35","A1.36","A1.37","A1.38","A1.GNDa","U1.1","U1.2","U1.3","U1.4","U1.5","U2.1","U2.2","U2.3","U2.4","U2.5"],
+  fk:"Check", f:"With the blink sketch running, all four PWM lines read 0 V at the driver headers."},
+ {g:"Motor drivers", id:"motw", t:"Connect the motor leads", w:"8 runs, 14 AWG",
+  d:"Red goes to output A and black to output B on every motor. Wire all four the same way and correct left and right direction in firmware.",
+  R:["M1a","M1b","M2a","M2b","M3a","M3b","M4a","M4b"],
+  P:["U1.M1A","U1.M1B","U1.M2A","U1.M2B","U2.M1A","U2.M1B","U2.M2A","U2.M2B","M1.red","M1.black","M2.red","M2.black","M3.red","M3.black","M4.red","M4.black"],
+  fk:"Watch", fw:1, f:"The terminal labels M1 and M2 on each board are driver channels. On U2 they drive motors M3 and M4."},
+ {g:"Motor drivers", id:"mott", t:"Run each motor at 10 %", w:"Wheels off the ground",
+  d:"Upload the motor test. Run motors 1 to 4 one at a time, forward and reverse. If a motor does not turn at 10 %, raise the duty in 5 % steps.",
+  y:"All four motors stalled draw 28 A, which does not trip a 30 A breaker. The sketch stops a motor that gives no counts for 0.5 s, and the final firmware needs the same protection.",
+  P:["U1.M1A","U1.M1B","U1.M2A","U1.M2B","U2.M1A","U2.M1B","U2.M2A","U2.M2B"], c:["motor_test.ino","pins.h"],
+  fk:"Check", f:"The motor that turns matches the name printed. Counts change sign with direction. Write down which DIR level drives each wheel forward."},
+ {g:"Motor drivers", id:"estop", t:"Test the emergency stop", w:"All four motors running, wheels off the ground",
+  d:"Run all four motors at 10 % and trip CB1 by hand. Then repeat with one motor's yellow encoder wire unplugged to test the stall stop.",
+  P:["CB1.*","WL1.P2"], c:["motor_test.ino"],
+  fk:"Check", f:"All four wheels stop when CB1 is tripped, and do not restart until it is reset by hand and a new command is sent. The unplugged encoder stops the run within about 0.5 s."},
+
+ {g:"Servos", id:"svw", t:"Plug in the three servos", w:"3 extension leads, linkages not attached",
+  d:"Open CB1 first. Brown goes to −, red to + and orange to signal at each header. Leave the red floor, the blue pushrod and the flag mast off their horns.",
+  R:["V1","V2","V3"], P:["SV1.*","SV2.*","SV3.*","HDR.*","A1.22","A1.23","A1.28"],
+  fk:"Watch", fw:1, f:"The V1 to V3 lengths are the full route. Subtract the servo's own lead before cutting. Use 20 AWG for + and − on SV2 if available."},
+ {g:"Servos", id:"svt", t:"Center each servo and find its limits", w:"One servo at a time",
+  d:"Upload the servo test. Center each servo at 1500 µs, then fit its horn. SV2: horn straight down, which is the 27.5° bucket position. SV3: mast at 45°. Then attach the linkage and move in 10 µs steps to find both ends.",
+  P:["A1.22","A1.23","A1.28","HDR.+"], c:["servo_test.ino","pins.h"],
+  fk:"Check", f:"Blue bucket travels 0 to 55° and never goes past 55°. The servo rail stays above 4.75 V while SV2 moves. Record the end pulses for each servo."},
+
+ {g:"Pi", id:"pip", t:"Power the Raspberry Pi 4", w:"4 conductors, 20 AWG",
+  d:"Two wires bring 5 V to header pins 2 and 4. Two bring ground to pins 6 and 9. Do not connect a USB-C supply.",
+  y:"Header power bypasses the Pi's USB-C input, so a wiring error reaches the board directly.",
+  R:["P14","P15"], P:["WL3.P14","PS1.GND","A2.2","A2.4","A2.6","A2.9"],
+  fk:"Watch", fw:1, f:"Measure the crimped plugs before they touch the Pi: 4.9 to 5.2 V, with + at pins 2 and 4. Pin 1 is the square pad nearest the microSD end."},
+ {g:"Pi", id:"pid", t:"Connect the Teensy, LIDAR and camera", w:"2 USB cables and 1 ribbon",
+  d:"Move the Teensy from the laptop to the Pi. Connect the LIDAR through its USB adapter and the camera by its 15-pin ribbon. Connect the ribbon with the power off.",
+  R:["W1","W2","W3"], P:["A2.USB1","A2.USB2","A2.CSI","A1.USB","LD1.USB","CAM1.CSI"],
+  fk:"Check", f:"The Pi lists the Teensy (usually /dev/ttyACM0) and the LIDAR adapter (usually /dev/ttyUSB0), and the camera returns an image. The 5 V rail reads 4.9 to 5.2 V with the LIDAR spinning."},
+
+ {g:"Controls", id:"btn", t:"Wire the start button", w:"2 conductors, only if used", df:1,
+  d:"The button connects Teensy pin 26 to GND. The Teensy's internal pull-up holds it high. The button is not needed if the robot starts from the green flag.",
+  y:"Rule R03 requires a marked start button and at least 5 seconds without motion after it is pressed.",
+  R:["B1"], P:["S1.*","A1.26","BUS.GND"], c:["inputs_test.ino","pins.h"],
+  fk:"Check", f:"The sketch prints pressed and open correctly."},
+ {g:"Controls", id:"bat", t:"Wire the battery sense divider", w:"R5, R6, optional", df:1,
+  d:"R5, 33 kΩ, goes at the WL1 end of the wire. R6, 10 kΩ, goes from Teensy pin 41 to GND on the perfboard.",
+  y:"With R5 at WL1, a shorted sense wire passes less than 1 mA.",
+  R:["B2"], P:["WL1.B2","DIV.*","A1.41"], c:["inputs_test.ino","pins.h"],
+  fk:"Check", f:"Before connecting pin 41, measure the divider: 2.93 V with a full 12.6 V battery, and never above 3.3 V. The printed voltage matches the meter within 0.2 V."},
+
+ {g:"Sensors", id:"tof", t:"Wire the two tire sensors", w:"10 conductors, 26 AWG, can wait", df:1,
+  d:"Both VL53L4CD boards share I2C bus 0. Each has its own XSHUT line. Leave an 80 mm loop on the blue sensor for bucket travel.",
+  y:"Both sensors start at address 0x29. Firmware holds both in shutdown, releases red, moves it to 0x30, then releases blue.",
+  R:["T1","T2"], P:["U4.*","U5.*","A1.18","A1.19","A1.14","A1.15","BUS.3V3","BUS.GND"],
+  fk:"Watch", fw:1, f:"VIN goes to 3.3 V, not 5 V. XSHUT is not 5 V tolerant. Drive it low or let it float, never high."},
+ {g:"Sensors", id:"imu", t:"Wire the IMU", w:"6 conductors, can wait", df:1,
+  d:"The BNO085 uses I2C bus 1 through its STEMMA QT connector. RST and INT are two extra soldered wires.",
+  R:["T3"], P:["U6.*","A1.17","A1.16","A1.20","A1.21","BUS.3V3","BUS.GND"],
+  fk:"Watch", fw:1, f:"The STEMMA QT cable's red wire is 3.3 V here. Do not connect it to the 5 V bus."},
+ {g:"Sensors", id:"scan", t:"Scan both I2C buses", w:"Teensy on USB", df:1,
+  d:"Upload the scan. It releases one ToF sensor at a time, so both can report the same default address.",
+  P:["A1.18","A1.19","A1.17","A1.16","A1.14","A1.15","A1.20"], c:["i2c_scan.ino","pins.h"],
+  fk:"Check", f:"Red ToF 0x29, blue ToF 0x29, IMU 0x4A."},
+
+ {g:"Integration", id:"full", t:"Run everything together", w:"All required stages passed",
+  d:"Wheels off the ground. Run the Pi, LIDAR and camera, drive all four motors at 10 %, and move one servo at a time. Measure all rails. Finish by tripping CB1.",
+  P:[],
+  fk:"Check", f:"Both 5 V rails stay between 4.9 and 5.2 V, the Pi does not report low voltage, F1 and both regulators stay cool enough to touch, and CB1 stops everything. Shut the Pi down in software before routine power-off."}
+];
+
+/* Parts. pin: [pad, inner name, net, class, key?]. class nc = not used in this build */
+function mot(ref, pos, code, u, ch){
+  return {ref:ref, part:"FIT0186, " + pos, kind:"row", note:"Motor leads to " + u + " channel " + ch + ". Confirm encoder colors on the motor.",
+    P:[["red","motor","MOT_" + code + "_A","mot"],["black","motor","MOT_" + code + "_B","mot"],["blue","encoder supply","+5V","p5"],
+       ["green","encoder GND","GND","gnd"],["yellow","channel A","ENC_" + code + "_A_5V","enc"],["white","channel B","ENC_" + code + "_B_5V","enc"]]};
+}
+function drv(ref, side, a, b, ma, mb, ta, tb){
+  return {ref:ref, part:"Cytron MDD10A, " + side, kind:"dual", pw:44, note:"Control header on the left, power terminal on the right, in the manual's order. Channel 1 drives " + ma + ", channel 2 drives " + mb + ". PWM at or below 20 kHz.",
+    L:[["1","GND","GND","gnd"],["2","PWM2","PWM_" + b,"drv"],["3","DIR2","DIR_" + b,"drv"],["4","PWM1","PWM_" + a,"drv"],["5","DIR1","DIR_" + a,"drv"]],
+    R:[["M1B","","MOT_" + a + "_B","mot"],["M1A","","MOT_" + a + "_A","mot"],["P+","POWER +","+BATT","bat"],["P−","POWER −","GND","gnd"],
+       ["M2A","","MOT_" + b + "_A","mot"],["M2B","","MOT_" + b + "_B","mot"]]};
+}
+function tof(ref, bay, x){
+  return {ref:ref, part:"VL53L4CD, " + bay + " bay", kind:"row", note:"Not ordered, can wait. Starts at address 0x29.",
+    P:[["VIN","supply","+3V3","p3"],["GND","ground","GND","gnd"],["SDA","data","I2C0_SDA","i2c"],["SCL","clock","I2C0_SCL","i2c"],["XSHUT","shutdown",x,"sig"]]};
+}
+function srv(ref, part, net){
+  return {ref:ref, part:part, kind:"row", P:[["red","+","+5V_SRV","srv"],["brown","−","GND","gnd"],["orange","signal",net,"sig"]]};
+}
+var PK = {
+ A1:{ref:"A1 Teensy 4.1", part:"controller", kind:"dual", pw:44, top:"USB",
+     note:"USB connector at the top, components facing up. Powered through USB only. Signals are 3.3 V; a 5 V input damages it. The USB row is the micro-USB port.",
+     L:[["GND","","GND","gnd","GNDa"],["0","enc","ENC_FR_A","enc"],["1","enc","ENC_FR_B","enc"],["2","enc","ENC_FL_A","enc"],["3","enc","ENC_FL_B","enc"],
+        ["4","enc","ENC_RL_A","enc"],["5","","spare","nc"],["6","PWM","PWM_FL","drv"],["7","","spare","nc"],["8","out","DIR_FL","drv"],
+        ["9","PWM","PWM_RL","drv"],["10","out","DIR_RL","drv"],["11","","spare","nc"],["12","","spare","nc"],["3.3V","out","+3V3","p3","3V3a"],
+        ["24","","spare","nc"],["25","","spare","nc"],["26","in, PU","START","sig"],["27","","spare","nc"],["28","servo","SRV_FLAG","sig"],
+        ["29","","spare","nc"],["30","enc","ENC_RR_A","enc"],["31","enc","ENC_RR_B","enc"],["32","","spare","nc"]],
+     R:[["VIN","","leave open","rsv"],["GND","","GND","gnd","GNDb"],["3.3V","out","+3V3","p3","3V3b"],["23","servo","SRV_BLUE","sig"],["22","servo","SRV_RED","sig"],
+        ["21","in","IMU_INT","sig"],["20","out","IMU_RST","sig"],["19","SCL","I2C0_SCL","i2c"],["18","SDA","I2C0_SDA","i2c"],["17","SDA1","I2C1_SDA","i2c"],
+        ["16","SCL1","I2C1_SCL","i2c"],["15","OD","XSHUT_BLUE","sig"],["14","OD","XSHUT_RED","sig"],["13","LED","LED","nc"],["GND","","GND","gnd","GNDc"],
+        ["41","A17","VBAT_SENSE","sig"],["40","","spare","nc"],["39","","spare","nc"],["38","out","DIR_RR","drv"],["37","PWM","PWM_RR","drv"],
+        ["36","PWM","PWM_FR","drv"],["35","out","DIR_FR","drv"],["34","","spare","nc"],["33","enc","ENC_RL_B","enc"],["USB","","USB_TEENSY","dat"]]},
+ BT1:{ref:"BT1", part:"3S LiPo, 2000 mAh, XT60", kind:"row", note:"11.1 V nominal, 12.6 V full.", P:[["+","XT60","+BATT_RAW","bat"],["−","XT60","GND","gnd"]]},
+ CB1:{ref:"CB1", part:"30 A breaker, E-stop", kind:"row", note:"On the shelf at the rear right. Removes power from everything, including the Pi.", P:[["IN","from battery","+BATT_RAW","bat"],["OUT","switched","+BATT","bat"]]},
+ WL1:{ref:"WL1", part:"+BATT junction, 5 wires", kind:"row", note:"Rows are named by the wire that enters each port.",
+     P:[["P2","from CB1","+BATT","bat"],["P4","to U1","+BATT","bat"],["P6","to U2","+BATT","bat"],["P8","to F1","+BATT","bat"],["B2","battery sense","+BATT","bat"]]},
+ WL2:{ref:"WL2", part:"GND junction, 6 wires", kind:"row", note:"Two 5-way connectors with a 14 AWG link. Put P3, P5 and P7 on the same one.",
+     P:[["P3","to battery −","GND","gnd"],["P5","to U1","GND","gnd"],["P7","to U2","GND","gnd"],["P11","to PS1","GND","gnd"],["P12","to PS2","GND","gnd"],["P17","to perfboard","GND","gnd"]]},
+ WL3:{ref:"WL3", part:"+5 V junction, 4 wires", kind:"row", P:[["P13","from PS1","+5V","p5"],["P14","to Pi, 2 wires","+5V","p5"],["P16","to perfboard","+5V","p5"]]},
+ F1:{ref:"F1", part:"5 A fuse, inline holder", kind:"row", note:"Not ordered. Within 100 mm of WL1.", P:[["IN","from WL1","+BATT","bat"],["OUT","to PS1, PS2","+BATT_F","bat"]]},
+ PS1:{ref:"PS1", part:"D24V50F5, 5 V 5 A", kind:"row", note:"Not ordered. Pi and encoders, about 3.1 A worst case. Leave EN open.", P:[["VIN","input","+BATT_F","bat"],["GND","ground","GND","gnd"],["VOUT","output","+5V","p5"]]},
+ PS2:{ref:"PS2", part:"5 V 5 A servo regulator", kind:"row", note:"Model not chosen. Must fit 52 x 26 x 16 mm. About 3.9 A with all servos stalled (estimate).", P:[["VIN","input","+BATT_F","bat"],["GND","ground","GND","gnd"],["VOUT","output","+5V_SRV","srv"]]},
+ BUS:{ref:"Perfboard buses", part:"Teensy board", kind:"row", P:[["5V","encoders","+5V","p5"],["3V3","from Teensy","+3V3","p3"],["GND","common","GND","gnd"]]},
+ HDR:{ref:"Servo headers", part:"on the perfboard", kind:"row", P:[["+","shared rail","+5V_SRV","srv"],["−","shared rail","GND","gnd"],["S1","SV1 signal","SRV_RED","sig"],["S2","SV2 signal","SRV_BLUE","sig"],["S3","SV3 signal","SRV_FLAG","sig"]]},
+ C1:{ref:"C1", part:"470 µF, 10 V or higher", kind:"row", P:[["+","","+5V_SRV","srv"],["−","stripe","GND","gnd"]]},
+ RPD:{ref:"R1 to R4", part:"10 kΩ pull-downs", kind:"row", note:"The other end of each resistor goes to the GND bus.", P:[["R1","to GND","PWM_FL","drv"],["R2","to GND","PWM_RL","drv"],["R3","to GND","PWM_FR","drv"],["R4","to GND","PWM_RR","drv"],["GND","all four","GND","gnd"]]},
+ U3:{ref:"U3", part:"74LVC245, DIP-20", kind:"dual", pw:34, top:"notch", note:"Not ordered. Top view, notch up. 5 V encoder signals in on the left, 3.3 V out on the right.",
+     L:[["1","DIR","+3V3","p3"],["2","A1","ENC_FL_A_5V","enc"],["3","A2","ENC_FL_B_5V","enc"],["4","A3","ENC_RL_A_5V","enc"],["5","A4","ENC_RL_B_5V","enc"],
+        ["6","A5","ENC_FR_A_5V","enc"],["7","A6","ENC_FR_B_5V","enc"],["8","A7","ENC_RR_A_5V","enc"],["9","A8","ENC_RR_B_5V","enc"],["10","GND","GND","gnd"]],
+     R:[["20","VCC","+3V3","p3"],["19","OE","GND","gnd"],["18","B1","ENC_FL_A","enc"],["17","B2","ENC_FL_B","enc"],["16","B3","ENC_RL_A","enc"],
+        ["15","B4","ENC_RL_B","enc"],["14","B5","ENC_FR_A","enc"],["13","B6","ENC_FR_B","enc"],["12","B7","ENC_RR_A","enc"],["11","B8","ENC_RR_B","enc"]]},
+ U1:drv("U1","left","FL","RL","M1","M2"),
+ U2:drv("U2","right","FR","RR","M3","M4"),
+ M1:mot("M1","front left","FL","U1",1), M2:mot("M2","rear left","RL","U1",2),
+ M3:mot("M3","front right","FR","U2",1), M4:mot("M4","rear right","RR","U2",2),
+ SV1:srv("SV1","SG90, red floor","SRV_RED"), SV2:srv("SV2","MG996R, blue lift","SRV_BLUE"), SV3:srv("SV3","SG90, flag","SRV_FLAG"),
+ A2:{ref:"A2 Raspberry Pi 4", part:"ROS 2", kind:"row", note:"Header pin numbers, not GPIO numbers. No USB-C supply.",
+     P:[["2","5 V","+5V","p5"],["4","5 V","+5V","p5"],["6","ground","GND","gnd"],["9","ground","GND","gnd"],["USB1","USB-A","USB_TEENSY","dat"],["USB2","USB-A","USB_LIDAR","dat"],["CSI","camera port","CSI","dat"]]},
+ LD1:{ref:"LD1", part:"RPLIDAR C1", kind:"row", note:"Through its USB adapter, 460800 baud.", P:[["USB","adapter","USB_LIDAR","dat"]]},
+ CAM1:{ref:"CAM1", part:"Camera Module 3 Wide", kind:"row", P:[["CSI","15-pin ribbon","CSI","dat"]]},
+ S1:{ref:"S1", part:"Start button, momentary", kind:"row", note:"Not ordered. Only if used.", P:[["1","contact","START","sig"],["2","contact","GND","gnd"]]},
+ DIV:{ref:"R5, R6", part:"Battery divider", kind:"row", note:"R5 33 kΩ at WL1. R6 10 kΩ on the perfboard.", P:[["R5.1","33 kΩ","+BATT","bat"],["R5.2","33 kΩ","VBAT_SENSE","sig"],["R6.1","10 kΩ","VBAT_SENSE","sig"],["R6.2","10 kΩ","GND","gnd"]]},
+ U4:tof("U4","red","XSHUT_RED"), U5:tof("U5","blue","XSHUT_BLUE"),
+ U6:{ref:"U6", part:"BNO085 IMU", kind:"row", note:"Not ordered, can wait. Address 0x4A. VIN to SCL through STEMMA QT.",
+     P:[["VIN","supply","+3V3","p3"],["GND","ground","GND","gnd"],["SDA","data","I2C1_SDA","i2c"],["SCL","clock","I2C1_SCL","i2c"],["RST","reset","IMU_RST","sig"],["INT","interrupt","IMU_INT","sig"]]}
+};
+var PKORDER = ["A1","BT1","CB1","WL1","WL2","F1","PS1","PS2","WL3","BUS","HDR","C1","RPD","U3","U1","U2","M1","M2","M3","M4","SV1","SV2","SV3","A2","LD1","CAM1","S1","DIV","U4","U5","U6"];
+
+/* Teensy pin table: [pin, function, mode, step id that verifies it or null] */
+var PTAB = [
+ ["0, 1","M3 front right encoder A, B, via U3","Input","encc"],
+ ["2, 3","M1 front left encoder A, B, via U3","Input","encc"],
+ ["4, 33","M2 rear left encoder A, B, via U3","Input","encc"],
+ ["30, 31","M4 rear right encoder A, B, via U3","Input","encc"],
+ ["6, 8","U1 PWM1, DIR1: M1 front left","PWM 18 kHz, output","mott"],
+ ["9, 10","U1 PWM2, DIR2: M2 rear left","PWM 18 kHz, output","mott"],
+ ["36, 35","U2 PWM1, DIR1: M3 front right","PWM 18 kHz, output","mott"],
+ ["37, 38","U2 PWM2, DIR2: M4 rear right","PWM 18 kHz, output","mott"],
+ ["22, 23, 28","SV1 red floor, SV2 blue lift, SV3 flag","50 Hz servo","svt"],
+ ["18, 19","SDA, SCL: both ToF sensors","I2C bus 0","scan"],
+ ["17, 16","SDA1, SCL1: IMU","I2C bus 1","scan"],
+ ["14, 15","XSHUT: red ToF, blue ToF","Open drain, never high","scan"],
+ ["20, 21","IMU RST, INT","Open drain output, input","scan"],
+ ["26","S1 start button","Input, pull-up","btn"],
+ ["41 (A17)","Battery sense, 2.93 V at 12.6 V","Analog","bat"],
+ ["VIN","Leave open while USB is connected","None",null],
+ ["5, 7, 11, 12, 24, 25, 27, 29, 32, 34, 39, 40","Spare. Pin 5 cannot be an encoder input: it shares one with pin 0","None",null]
+];
+
+var LEGEND = [["bat","battery"],["p5","5 V main"],["srv","5 V servo"],["p3","3.3 V"],["gnd","ground"],["mot","motor outputs"],["drv","PWM, DIR"],
+              ["enc","encoders"],["sig","servo, control"],["i2c","I2C"],["dat","USB, camera"]];
+var RAILNAME = {bat:"BATT", p5:"5 V", srv:"5 V SRV", p3:"3.3 V"};
+
+/* system diagram: blocks and links */
+var SBLK = [
+ {x:30,y:50,w:230,h:76,t:"Battery and breaker",s:["3S LiPo, CB1 E-stop"],r:"bat",g:["Power"]},
+ {x:30,y:186,w:230,h:92,t:"F1, PS1, PS2",s:["5 A fuse","two separate 5 V rails"],g:["Power"]},
+ {x:30,y:338,w:230,h:92,t:"Raspberry Pi 4",s:["ROS 2","powers the Teensy"],r:"p5",g:["Pi"]},
+ {x:30,y:490,w:230,h:76,t:"LIDAR and camera",s:["USB and CSI"],r:"p5",g:["Pi"]},
+ {x:30,y:616,w:230,h:76,t:"Start, battery sense",s:["optional"],g:["Controls"]},
+ {x:860,y:50,w:180,h:70,t:"U3 shifter",s:["5 V to 3.3 V"],r:"p3",g:["Teensy","Encoders"]},
+ {x:1086,y:50,w:140,h:70,t:"Encoders",s:["M1 to M4"],r:"p5",g:["Encoders"]},
+ {x:860,y:160,w:180,h:70,t:"U1 MDD10A",s:["left"],r:"bat",g:["Motor drivers"]},
+ {x:1086,y:160,w:140,h:70,t:"M1, M2",s:["left side"],g:["Motor drivers"]},
+ {x:860,y:270,w:180,h:70,t:"U2 MDD10A",s:["right"],r:"bat",g:["Motor drivers"]},
+ {x:1086,y:270,w:140,h:70,t:"M3, M4",s:["right side"],g:["Motor drivers"]},
+ {x:860,y:380,w:366,h:70,t:"Three servos",s:["red floor, blue lift, flag"],r:"srv",g:["Servos"]},
+ {x:860,y:490,w:366,h:70,t:"Two ToF sensors",s:["red and blue bays, can wait"],r:"p3",g:["Sensors"]},
+ {x:860,y:600,w:366,h:70,t:"BNO085 IMU",s:["can wait"],r:"p3",g:["Sensors"]}
+];
+var SEDGE = [
+ {v:1,x:145,y1:126,y2:186,k:"bat",a:"+BATT",g:["Power"]},
+ {v:1,x:145,y1:278,y2:338,k:"p5",a:"+5 V from PS1",g:["Power"]},
+ {v:1,x:145,y1:430,y2:490,k:"dat",a:"USB, ribbon",g:["Pi"]},
+ {x1:260,x2:470,y:384,k:"dat",a:"USB",b:"data and power",pl:"USB",g:["Pi"]},
+ {x1:260,x2:470,y:654,k:"sig",a:"2 inputs",b:"",pl:"26 · 41",g:["Controls"]},
+ {x1:690,x2:860,y:85,k:"enc",a:"8 signals",b:"3.3 V logic",pr:"2 3 4 33 · 0 1 30 31",g:["Encoders"]},
+ {x1:1040,x2:1086,y:85,k:"enc",g:["Encoders"]},
+ {x1:690,x2:860,y:195,k:"drv",a:"PWM, DIR",b:"",pr:"6 8 · 9 10",g:["Motor drivers"]},
+ {x1:1040,x2:1086,y:195,k:"mot",g:["Motor drivers"]},
+ {x1:690,x2:860,y:305,k:"drv",a:"PWM, DIR",b:"",pr:"36 35 · 37 38",g:["Motor drivers"]},
+ {x1:1040,x2:1086,y:305,k:"mot",g:["Motor drivers"]},
+ {x1:690,x2:860,y:415,k:"sig",a:"50 Hz signal",b:"",pr:"22 23 28",g:["Servos"]},
+ {x1:690,x2:860,y:525,k:"i2c",a:"I2C bus 0",b:"plus 2 XSHUT",pr:"18 19 · 14 15",g:["Sensors"]},
+ {x1:690,x2:860,y:635,k:"i2c",a:"I2C bus 1",b:"plus RST, INT",pr:"17 16 · 20 21",g:["Sensors"]}
+];
+
+/* sketches, injected by build.py from firmware/ */
+var CODE = /*__CODE__*/{};
+
+/* ------------------------------------------------------------------ rendering */
+function esc(s){ return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function pinKey(pk, p){ return pk + "." + (p[4] || p[0]); }
+function netAttr(p){ return p[3] === "nc" || p[3] === "rsv" ? "" : ' data-net="' + esc(p[2]) + '"'; }
+
+function drawDual(id, pk){
+  var n = Math.max(pk.L.length, pk.R.length), pitch = 27, top = 34, pw = pk.pw, W = 460;
+  var bx = 96 + pw, bw = W - 2 * bx, bh = n * pitch + 18 + (pk.foot ? 18 : 0);
+  var H = top + bh + (pk.foot ? 62 : 14);
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' +
+          esc(pk.ref + " pin map") + '">';
+  s += '<rect class="body" x="' + bx + '" y="' + (top - 8) + '" width="' + bw + '" height="' + bh + '" rx="7"/>';
+  if (pk.top === "USB") {
+    s += '<rect class="usb" x="' + (W / 2 - 26) + '" y="' + (top - 22) + '" width="52" height="18" rx="3"/>' +
+         '<text class="blab" x="' + (W / 2) + '" y="' + (top + 12) + '">USB</text>';
+  } else if (pk.top === "notch") {
+    s += '<path d="M ' + (W / 2 - 10) + ' ' + (top - 8) + ' a 10 10 0 0 0 20 0" fill="var(--bg)"/>';
+  }
+  function side(list, left){
+    list.forEach(function(p, i){
+      var y = top + 6 + i * pitch, px = left ? bx - pw - 2 : bx + bw + 2, cy = y + 14.5;
+      s += '<g class="pin c-' + p[3] + '" data-k="' + esc(pinKey(id, p)) + '"' + netAttr(p) + '>';
+      s += '<rect class="hl" x="' + (left ? 0 : px + pw + 2) + '" y="' + (y - 1) + '" width="' + (left ? px - 2 : W - px - pw - 2) + '" height="23" rx="4"/>';
+      s += '<rect class="pad" x="' + px + '" y="' + y + '" width="' + pw + '" height="21" rx="4"/>';
+      s += '<text class="ptx" x="' + (px + pw / 2) + '" y="' + cy + '">' + esc(p[0]) + '</text>';
+      if (p[1]) s += '<text class="nm' + (left ? '' : ' nme') + '" x="' + (left ? bx + 7 : bx + bw - 7) + '" y="' + cy + '">' + esc(p[1]) + '</text>';
+      s += '<line class="bar" x1="' + (left ? px - 5 : px + pw + 5) + '" y1="' + (y + 3) + '" x2="' + (left ? px - 5 : px + pw + 5) + '" y2="' + (y + 18) + '"/>';
+      s += '<text class="net' + (left ? ' nte' : '') + '" x="' + (left ? px - 12 : px + pw + 12) + '" y="' + cy + '">' + esc(p[2]) + '</text>';
+      s += '</g>';
+    });
+  }
+  side(pk.L, true); side(pk.R, false);
+  if (pk.foot) {
+    var fy = top + bh + 8, fw = 70, gap = 10, fx = (W - (pk.foot.length * fw + (pk.foot.length - 1) * gap)) / 2;
+    s += '<text class="blab" x="' + (W / 2) + '" y="' + (top + bh - 15) + '">SWD HEADER</text>';
+    pk.foot.forEach(function(p, i){
+      var x = fx + i * (fw + gap);
+      s += '<g class="pin c-' + p[3] + '" data-k="' + esc(pinKey(id, p)) + '"' + netAttr(p) + '>';
+      s += '<rect class="pad" x="' + x + '" y="' + fy + '" width="' + fw + '" height="21" rx="4"/>';
+      s += '<text class="ptx" x="' + (x + fw / 2) + '" y="' + (fy + 14.5) + '">' + esc(p[0]) + '</text>';
+      s += '<line class="bar" x1="' + (x + 8) + '" y1="' + (fy + 27) + '" x2="' + (x + fw - 8) + '" y2="' + (fy + 27) + '"/>';
+      s += '<text class="net ntm" x="' + (x + fw / 2) + '" y="' + (fy + 44) + '">' + esc(p[1] || p[2]) + '</text>';
+      s += '</g>';
+    });
+  }
+  return s + '</svg>';
+}
+
+function drawRow(id, pk){
+  var pitch = 27, top = 10, W = 460, pw = 58, H = top + pk.P.length * pitch + 12;
+  var s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' +
+          esc(pk.ref + " connections") + '">';
+  s += '<rect class="body" x="6" y="' + (top - 6) + '" width="200" height="' + (pk.P.length * pitch + 12) + '" rx="7"/>';
+  pk.P.forEach(function(p, i){
+    var y = top + 3 + i * pitch, cy = y + 14.5;
+    s += '<g class="pin c-' + p[3] + '" data-k="' + esc(pinKey(id, p)) + '"' + netAttr(p) + '>';
+    s += '<text class="nm" x="18" y="' + cy + '">' + esc(p[1]) + '</text>';
+    s += '<rect class="pad" x="' + (210 - pw) + '" y="' + y + '" width="' + pw + '" height="21" rx="4"/>';
+    s += '<text class="ptx" x="' + (210 - pw / 2) + '" y="' + cy + '">' + esc(p[0]) + '</text>';
+    s += '<line class="bar" x1="219" y1="' + (y + 3) + '" x2="219" y2="' + (y + 18) + '"/>';
+    s += '<text class="net" x="229" y="' + cy + '">' + esc(p[2]) + '</text>';
+    s += '</g>';
+  });
+  return s + '</svg>';
+}
+
+function drawSys(){
+  var s = '';
+  SEDGE.forEach(function(e){
+    s += '<g class="sg" data-g="' + esc(e.g.join("|")) + '">';
+    if (e.v) {
+      s += '<line class="edge k-' + e.k + '" x1="' + e.x + '" y1="' + e.y1 + '" x2="' + e.x + '" y2="' + e.y2 + '"/>';
+      s += '<text class="el t-' + e.k + '" style="text-anchor:start" x="' + (e.x + 12) + '" y="' + ((e.y1 + e.y2) / 2 + 4) + '">' + esc(e.a) + '</text></g>';
+      return;
+    }
+    s += '<line class="edge k-' + e.k + '" x1="' + e.x1 + '" y1="' + e.y + '" x2="' + e.x2 + '" y2="' + e.y + '"/>';
+    var mx = (e.x1 + e.x2) / 2;
+    if (e.a) s += '<text class="el t-' + e.k + '" x="' + mx + '" y="' + (e.y - 9) + '">' + esc(e.a) + '</text>';
+    if (e.b) s += '<text class="el2" x="' + mx + '" y="' + (e.y + 19) + '">' + esc(e.b) + '</text>';
+    s += '</g>';
+  });
+  s += '<g><rect class="mcu" x="470" y="30" width="220" height="670" rx="10"/></g>';
+  s += '<text class="mt" x="545" y="66">Teensy 4.1</text>';
+  s += '<text class="ms" x="580" y="684">3.3 V logic, USB powered</text>';
+  SEDGE.forEach(function(e){
+    if (e.pr) {
+      var parts = e.pr.split(" · ");
+      parts.forEach(function(t, j){
+        s += '<text class="port pe" x="680" y="' + (e.y + 4 + (j - (parts.length - 1) / 2) * 15) + '">' + esc(t) + '</text>';
+      });
+    }
+    if (e.pl) s += '<text class="port" x="480" y="' + (e.y + 4) + '">' + esc(e.pl) + '</text>';
+  });
+  SBLK.forEach(function(b){
+    s += '<g class="sg" data-g="' + esc(b.g.join("|")) + '">';
+    s += '<rect class="blk' + (b.dash ? ' dash' : '') + '" x="' + b.x + '" y="' + b.y + '" width="' + b.w + '" height="' + b.h + '" rx="8"/>';
+    s += '<text class="bt" x="' + (b.x + 12) + '" y="' + (b.y + 25) + '">' + esc(b.t) + '</text>';
+    b.s.forEach(function(t, j){
+      s += '<text class="bs" x="' + (b.x + 12) + '" y="' + (b.y + 45 + j * 17) + '">' + esc(t) + '</text>';
+    });
+    if (b.r) {
+      var cw = RAILNAME[b.r].length * 7 + 12, cx = b.x + b.w - cw - 8, cy = b.y + b.h - 26;
+      s += '<g class="chip"><rect class="k-' + b.r + '" x="' + cx + '" y="' + cy + '" width="' + cw + '" height="18" rx="4"/>' +
+           '<text class="t-' + b.r + '" x="' + (cx + cw / 2) + '" y="' + (cy + 13) + '">' + RAILNAME[b.r] + '</text></g>';
+    }
+    s += '</g>';
+  });
+  return s;
+}
+
+/* ------------------------------------------------------------------ app */
+(function(){
+  var KEY = "sec2027.wiring.v1";
+  var PWS = [280, 340, 420, 520, 640, 800, 1000];
+  var SZ = [0.6, 0.8, 1, 1.25, 1.6, 2, 2.6];
+  var cur = 0, done = {}, zi = 2, view = "pin", volts = {};
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (raw) {
+      var o = JSON.parse(raw);
+      cur = o.cur || 0; done = o.done || {};
+      if (typeof o.zi === "number") zi = o.zi;
+      if (o.view === "sys") view = "sys";
+      volts = o.volts || {};
+    }
+  } catch (err) {}
+  if (!(cur >= 0 && cur < STEPS.length)) cur = 0;
+  if (!(zi >= 0 && zi < SZ.length)) zi = 2;
+  function save(){
+    try { localStorage.setItem(KEY, JSON.stringify({cur:cur, done:done, zi:zi, view:view, volts:volts})); } catch (err) {}
+  }
+
+  var el = {};
+  ["count","phase","pct","fill","where","stat","title","detail","goal","goalt","wires","wbody","flag","flagk","flagt",
+   "go","back","undo","groups","reset","rcount","rtitle","rwhere","tpin","tsys","ball","zin","zout","zfit","zlab",
+   "legend","trace","pkgs","ppin","psys","sys","ptab","mb","m5","ms","m3","ob","o5","os","o3","runs","rbody","wtab","gtab","saved","code","ctabs","ccopy","cnote","cpre","fwl"].forEach(function(k){ el[k] = document.getElementById(k); });
+
+  /* build packages */
+  var pkEls = {}, pinEls = {}, netPins = {};
+  PKORDER.forEach(function(id){
+    var pk = PK[id], d = document.createElement("div");
+    d.className = "pk";
+    d.innerHTML = '<div class="pkh"><b>' + esc(pk.ref) + '</b><span>' + esc(pk.part) + '</span></div>' +
+      (pk.kind === "dual" ? drawDual(id, pk) : drawRow(id, pk)) +
+      (pk.note ? '<p class="pkn">' + esc(pk.note) + '</p>' : '');
+    el.pkgs.appendChild(d);
+    pkEls[id] = d;
+    Array.prototype.forEach.call(d.querySelectorAll(".pin"), function(g){
+      var k = g.getAttribute("data-k"), n = g.getAttribute("data-net");
+      pinEls[k] = g;
+      if (n) {
+        (netPins[n] = netPins[n] || []).push(k);
+        g.setAttribute("tabindex", "0");
+        g.setAttribute("role", "button");
+        g.setAttribute("aria-label", k.replace(".", " pin ") + ", net " + n);
+        g.addEventListener("click", function(ev){ ev.stopPropagation(); setTrace(selNet === n ? null : n); });
+        g.addEventListener("keydown", function(ev){
+          if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); setTrace(selNet === n ? null : n); }
+        });
+      }
+    });
+  });
+  el.sys.innerHTML = drawSys();
+  el.legend.innerHTML = LEGEND.map(function(l){
+    return '<span style="color:var(--n-' + l[0] + ')"><i></i>' + esc(l[1]) + '</span>';
+  }).join("") + '<span style="color:var(--accent)"><i class="sq"></i>this step</span>' +
+     '<span style="color:var(--done)"><i class="sq"></i>done</span>';
+
+  function expand(list){
+    var out = [];
+    (list || []).forEach(function(k){
+      var i = k.indexOf(".");
+      if (k.slice(i + 1) === "*") {
+        Object.keys(pinEls).forEach(function(pk){ if (pk.indexOf(k.slice(0, i) + ".") === 0) out.push(pk); });
+      } else { if (!pinEls[k] && window.console) console.warn("unknown pin key " + k); out.push(k); }
+    });
+    return out;
+  }
+  function pkOf(k){ return k.slice(0, k.indexOf(".")); }
+
+  /* code panel */
+  var codeSel = null;
+  function copyFrom(pre, btn){
+    var done = function(){ var t = btn.textContent; btn.textContent = "Copied"; setTimeout(function(){ btn.textContent = t; }, 1200); };
+    var fallback = function(){
+      try {
+        var r = document.createRange(); r.selectNodeContents(pre);
+        var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        btn.textContent = "Selected. Press Ctrl+C";
+      } catch (err) {}
+    };
+    try { navigator.clipboard.writeText(pre.textContent).then(done, fallback); } catch (err) { fallback(); }
+  }
+  function paintCode(){
+    var files = (STEPS[cur].c || []).filter(function(f){ return CODE[f] !== undefined; });
+    el.code.hidden = files.length === 0;
+    if (!files.length) return;
+    if (files.indexOf(codeSel) < 0) codeSel = files[0];
+    el.ctabs.textContent = "";
+    files.forEach(function(f){
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = f;
+      b.setAttribute("aria-pressed", f === codeSel ? "true" : "false");
+      b.addEventListener("click", function(){ codeSel = f; paintCode(); });
+      el.ctabs.appendChild(b);
+    });
+    el.cpre.textContent = CODE[codeSel];
+    el.cpre.scrollTop = 0;
+    el.cnote.textContent = codeSel === "pins.h"
+      ? "firmware/pins.h. Shared pin map. Keep it in the same folder as each sketch."
+      : "firmware/" + codeSel + ". Not yet run on hardware.";
+  }
+  el.ccopy.addEventListener("click", function(){ copyFrom(el.cpre, el.ccopy); });
+  Object.keys(CODE).sort().forEach(function(f){
+    var d = document.createElement("details"), sm = document.createElement("summary");
+    sm.textContent = "firmware/" + f;
+    var box = document.createElement("div"); box.className = "fwb";
+    var b = document.createElement("button"); b.type = "button"; b.textContent = "Copy file";
+    var pre = document.createElement("pre"); pre.className = "src"; pre.tabIndex = 0; pre.textContent = CODE[f];
+    b.addEventListener("click", function(){ copyFrom(pre, b); });
+    box.appendChild(b); box.appendChild(pre); d.appendChild(sm); d.appendChild(box);
+    el.fwl.appendChild(d);
+  });
+
+  /* trace */
+  var selNet = null;
+  var HINT = "Select any pin to trace its net across every part. Net names are colored by class. Pad text is the pin as marked on the part.";
+  function setTrace(n){
+    selNet = n;
+    paintMap();
+    el.trace.textContent = "";
+    if (!n) { el.trace.textContent = HINT; return; }
+    var b = document.createElement("b"); b.textContent = n;
+    var p = document.createElement("span"); p.className = "pins";
+    p.textContent = (netPins[n] || []).map(function(k){ return k.replace(".", " "); }).join(", ");
+    var c = document.createElement("button"); c.type = "button"; c.textContent = "clear";
+    c.addEventListener("click", function(){ setTrace(null); });
+    el.trace.appendChild(b); el.trace.appendChild(p); el.trace.appendChild(c);
+  }
+
+  function paintMap(){
+    var now = {}, wired = {}, act = {};
+    expand(STEPS[cur].P).forEach(function(k){ now[k] = 1; act[pkOf(k)] = 1; });
+    STEPS.forEach(function(s, i){ if (done[i]) expand(s.P).forEach(function(k){ wired[k] = 1; }); });
+    var tr = {};
+    if (selNet) (netPins[selNet] || []).forEach(function(k){ tr[pkOf(k)] = 1; });
+    var all = el.ball.checked;
+    var any = Object.keys(act).length > 0;
+    Object.keys(pinEls).forEach(function(k){
+      var g = pinEls[k];
+      g.classList.toggle("now", !!now[k]);
+      g.classList.toggle("wired", !now[k] && !!wired[k]);
+      g.classList.toggle("sel", !!selNet && g.getAttribute("data-net") === selNet);
+    });
+    PKORDER.forEach(function(id){
+      var show = all || !!act[id] || !!tr[id] || (!any && (id === "A1"));
+      pkEls[id].hidden = !show;
+      pkEls[id].classList.toggle("act", !!act[id]);
+    });
+    el.pkgs.classList.toggle("tracing", !!selNet);
+    el.pkgs.classList.toggle("step", any);
+  }
+
+  function paintSys(){
+    var g = STEPS[cur].g, allOn = g === "Integration";
+    var doneG = {};
+    var byG = {};
+    STEPS.forEach(function(s, i){ (byG[s.g] = byG[s.g] || []).push(i); });
+    Object.keys(byG).forEach(function(k){ doneG[k] = byG[k].every(function(i){ return done[i]; }); });
+    Array.prototype.forEach.call(el.sys.querySelectorAll(".sg"), function(n){
+      var gs = (n.getAttribute("data-g") || "").split("|");
+      n.classList.toggle("on", allOn ? gs[0] !== "" : gs.indexOf(g) >= 0);
+      n.classList.toggle("ok", gs[0] !== "" && gs.every(function(k){ return doneG[k]; }));
+    });
+  }
+
+  var WBY = {}, WSTEP = {}, SIDX = {};
+  WIRES.forEach(function(w){ WBY[w[0]] = w; });
+  STEPS.forEach(function(s, i){ SIDX[s.id] = i; (s.R || []).forEach(function(id){ WSTEP[id] = i; }); });
+  function mm(w){ return w[3] + " mm" + (w[6] > 1 ? " × " + w[6] : ""); }
+  function row(cells, cls){
+    var tr = document.createElement("tr");
+    cells.forEach(function(t, i){
+      var td = document.createElement("td");
+      if (cls && cls[i]) td.className = cls[i];
+      td.textContent = t; tr.appendChild(td);
+    });
+    return tr;
+  }
+  function paintTable(){
+    el.ptab.textContent = "";
+    PTAB.forEach(function(r){
+      var i = r[3] === null ? -1 : SIDX[r[3]];
+      el.ptab.appendChild(row([r[0], r[1], r[2], i < 0 ? "not used" : done[i] ? "verified" : "step " + (i + 1)], ["m" + (r[0].length > 12 ? " wrapc" : ""), "", "", i >= 0 && done[i] ? "ok" : "dim"]));
+    });
+    el.wtab.textContent = "";
+    WIRES.forEach(function(w){
+      var i = WSTEP[w[0]];
+      el.wtab.appendChild(row([w[0], w[1], w[2], mm(w), w[4] || "n/a", w[5], w[7], w[8], done[i] ? "done" : "step " + (i + 1)],
+        ["m","","","r","m","","","", done[i] ? "ok r" : "dim r"]));
+    });
+  }
+  (function(){
+    var tot = {};
+    WIRES.forEach(function(w){ if (w[4]) tot[w[4]] = (tot[w[4]] || 0) + w[3] * w[6] / 1000; });
+    Object.keys(tot).sort().forEach(function(g){ el.gtab.appendChild(row([g + " AWG", tot[g].toFixed(1) + " m", (tot[g] * 1.2).toFixed(1) + " m"], ["m","m","m"])); });
+  })();
+
+  /* zoom */
+  function applyZoom(){
+    el.pkgs.style.setProperty("--pw", PWS[zi] + "px");
+    var box = el.psys.querySelector(".frame");
+    var base = Math.max(box.clientWidth - 22, 0);
+    el.sys.style.width = Math.round(Math.max(base, 880) * SZ[zi]) + "px";
+    el.zlab.textContent = Math.round(SZ[zi] * 100) + "%";
+    el.zout.disabled = zi === 0;
+    el.zin.disabled = zi === SZ.length - 1;
+  }
+  function zoomBy(d){
+    var n = Math.min(SZ.length - 1, Math.max(0, zi + d));
+    if (n !== zi) { zi = n; applyZoom(); save(); }
+  }
+  el.zin.addEventListener("click", function(){ zoomBy(1); });
+  el.zout.addEventListener("click", function(){ zoomBy(-1); });
+  el.zfit.addEventListener("click", function(){ zi = 2; applyZoom(); save(); });
+  var rzT;
+  window.addEventListener("resize", function(){ clearTimeout(rzT); rzT = setTimeout(applyZoom, 120); });
+
+  function setView(v){
+    view = v;
+    el.tpin.setAttribute("aria-pressed", v === "pin" ? "true" : "false");
+    el.tsys.setAttribute("aria-pressed", v === "sys" ? "true" : "false");
+    el.ppin.hidden = v !== "pin";
+    el.psys.hidden = v !== "sys";
+    el.ball.parentNode.hidden = v !== "pin";
+    applyZoom();
+  }
+  el.tpin.addEventListener("click", function(){ setView("pin"); save(); });
+  el.tsys.addEventListener("click", function(){ setView("sys"); save(); });
+  el.ball.addEventListener("change", paintMap);
+
+  /* rail check */
+  var RAILS = [["mb","ob",10.5,12.65],["m5","o5",4.9,5.2],["ms","os",4.9,5.2],["m3","o3",3.14,3.47]];
+  function railCheck(){
+    RAILS.forEach(function(r){
+      var v = parseFloat(el[r[0]].value), out = el[r[1]];
+      out.className = "";
+      if (isNaN(v)) { out.textContent = "no reading"; return; }
+      var ok = v >= r[2] && v <= r[3];
+      out.className = ok ? "ok" : "bad";
+      out.textContent = ok ? "PASS" : v < r[2] ? "FAIL low" : "FAIL high";
+    });
+  }
+  RAILS.forEach(function(r){
+    el[r[0]].value = volts[r[0]] || "";
+    el[r[0]].addEventListener("input", function(){ volts[r[0]] = el[r[0]].value; railCheck(); save(); });
+  });
+
+  /* step map */
+  var pills = [], grpEls = {};
+  (function(){
+    var last = null, box = null;
+    STEPS.forEach(function(s, i){
+      if (s.g !== last) {
+        last = s.g;
+        var g = document.createElement("div"); g.className = "grp";
+        var n = document.createElement("div"); n.className = "grpn";
+        var nm = document.createElement("span"); nm.textContent = s.g;
+        var sm = document.createElement("small");
+        n.appendChild(nm); n.appendChild(sm);
+        box = document.createElement("div"); box.className = "pills";
+        g.appendChild(n); g.appendChild(box); el.groups.appendChild(g);
+        grpEls[s.g] = {n:n, sm:sm, idx:[]};
+      }
+      grpEls[s.g].idx.push(i);
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "pill"; b.textContent = String(i + 1);
+      b.setAttribute("aria-label", "Step " + (i + 1) + ", " + s.t);
+      b.addEventListener("click", function(){ cur = i; save(); render(); });
+      box.appendChild(b); pills.push(b);
+    });
+  })();
+
+  function step(d){
+    var n = Math.min(STEPS.length - 1, Math.max(0, cur + d));
+    if (n !== cur) { cur = n; save(); render(); }
+  }
+
+  function render(){
+    var s = STEPS[cur], n = STEPS.length, nd = 0;
+    for (var k in done) { if (done[k]) nd++; }
+    el.count.textContent = "Step " + (cur + 1) + " of " + n;
+    el.phase.textContent = s.g;
+    el.pct.textContent = Math.round(nd / n * 100) + "% done";
+    el.fill.style.width = (nd / n * 100) + "%";
+    el.where.textContent = s.w;
+    el.title.textContent = s.t;
+    el.rcount.textContent = "Step " + (cur + 1) + " of " + n;
+    el.rtitle.textContent = s.t;
+    el.rwhere.textContent = s.w;
+    el.detail.textContent = s.d;
+    el.goalt.textContent = s.y || "";
+    el.goal.hidden = !s.y;
+
+    var isDone = !!done[cur];
+    el.stat.hidden = !(isDone || s.df);
+    el.stat.className = "stat" + (isDone ? " ok" : s.df ? " def" : "");
+    el.stat.textContent = isDone ? "done" : "can wait";
+
+    el.rbody.textContent = "";
+    (s.R || []).forEach(function(id){ var w = WBY[id]; el.rbody.appendChild(row([w[0], w[1], w[2], mm(w), w[4] || "n/a", w[5]], ["id","fr","to","r",w[4] ? "r awg" : "r",""])); });
+    el.runs.hidden = !s.R;
+
+    el.wbody.textContent = "";
+    (s.N || []).forEach(function(w, i){
+      var tr = document.createElement("tr");
+      var a = document.createElement("td"); a.className = "a"; a.textContent = w[0];
+      var m = document.createElement("td"); m.className = "arr"; m.textContent = "→";
+      var b = document.createElement("td"); b.textContent = w[1];
+      var c = document.createElement("td"); c.className = "n"; c.textContent = i + 1;
+      tr.appendChild(a); tr.appendChild(m); tr.appendChild(b); tr.appendChild(c);
+      el.wbody.appendChild(tr);
+    });
+    el.wires.hidden = !s.N;
+
+    if (s.f) {
+      el.flagk.textContent = s.fk || "Check"; el.flagt.textContent = s.f;
+      el.flag.className = "flag" + (s.fw ? " watch" : "");
+      el.flag.hidden = false;
+    } else el.flag.hidden = true;
+
+    el.go.textContent = isDone ? "Already done. Next →" : (s.fk === "Check" ? "Passed →" : "Done →");
+    el.go.classList.toggle("redo", isDone);
+    el.back.disabled = cur === 0;
+    el.undo.hidden = !isDone;
+
+    pills.forEach(function(p, i){
+      p.setAttribute("data-s", done[i] ? (i === cur ? "donenow" : "done") : (i === cur ? "now" : ""));
+      if (i === cur) p.setAttribute("aria-current", "step"); else p.removeAttribute("aria-current");
+    });
+    Object.keys(grpEls).forEach(function(g){
+      var e = grpEls[g], c = e.idx.filter(function(i){ return done[i]; }).length;
+      e.n.classList.toggle("cur", g === s.g);
+      e.sm.textContent = c + "/" + e.idx.length;
+    });
+
+    paintCode();
+    paintMap();
+    paintSys();
+    paintTable();
+  }
+
+  el.go.addEventListener("click", function(){
+    done[cur] = true;
+    if (cur < STEPS.length - 1) cur++;
+    save(); render();
+  });
+  el.back.addEventListener("click", function(){ step(-1); });
+  el.undo.addEventListener("click", function(){ delete done[cur]; save(); render(); });
+  el.reset.addEventListener("click", function(){
+    cur = 0; done = {};
+    setTrace(null); save(); render();
+    el.saved.textContent = "Progress reset.";
+  });
+
+  document.addEventListener("keydown", function(ev){
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+    var t = ev.target, tag = t && t.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (ev.key === "ArrowRight") { step(1); ev.preventDefault(); }
+    else if (ev.key === "ArrowLeft") { step(-1); ev.preventDefault(); }
+    else if (ev.key === "+" || ev.key === "=") { zoomBy(1); ev.preventDefault(); }
+    else if (ev.key === "-" || ev.key === "_") { zoomBy(-1); ev.preventDefault(); }
+    else if (ev.key === "0") { zi = 2; applyZoom(); save(); ev.preventDefault(); }
+    else if (ev.key === "Escape" && selNet) { setTrace(null); ev.preventDefault(); }
+  });
+
+  setView(view);
+  setTrace(null);
+  railCheck();
+  render();
+})();
+</script>
+</body>
+</html>
