@@ -6,7 +6,7 @@ MDD10A drivers with four FIT0186 gearmotors, three servos, RPLIDAR C1 and a came
 ### ▶ [Open the wiring runner](https://buttonoperator.github.io/Southeastcon2026/)
 
 One HTML file, no run-time dependencies. To use it at the bench without a network, clone the repo and
-open [`index.html`](index.html) directly.
+open [`docs/index.html`](docs/index.html) directly.
 
 - 26 steps in ten stages. Each stage ends in a measured check.
 - Lights the pins for the current step. Selecting a pin traces its net across every part.
@@ -23,12 +23,12 @@ The sketches pass a syntax check against stub headers and have not been run on h
 
 | Path | Contents |
 |---|---|
-| `index.html` | Built page |
+| `docs/index.html` | Built page. GitHub Pages serves the `docs` folder |
 | `WIRING.md` | Plain-text wire list and pin map, generated |
 | `firmware/` | Test sketches and `pins.h` |
 | `src/template.html` | Page source: steps, parts and nets |
 | `src/wires.json` | Wire runs |
-| `build.py` | Checks the data and writes `index.html` and `WIRING.md` |
+| `build.py` | Checks the data and writes `docs/index.html` and `WIRING.md` |
 
 Rebuild with `python build.py`. Python 3 only.
 
